@@ -1,4 +1,5 @@
 import QueueRepository from '../repositories/QueueRepository.js';
+import socketService from '../socket/services/socketService.js';
 import { ResourceNotFoundError } from '../utils/errors.js';
 
 class QueueService {
@@ -32,7 +33,7 @@ class QueueService {
     return queue;
   }
 
-  async updateQueue(id, data) {
+  async updateQueue(id, data, triggeredById) {
     // If times are being updated, validate opening vs closing
     if (data.openingTime || data.closingTime) {
       const queue = await QueueRepository.findById(id);
@@ -57,6 +58,21 @@ class QueueService {
     if (!updatedQueue) {
       throw new ResourceNotFoundError('Queue');
     }
+
+    // Post-update success: If status was mutated, broadcast to room and log audit event
+    if (data.queueStatus) {
+      socketService.toRoom(`queue:${id}`, 'queueStatusChanged', {
+        queueId: id,
+        status: data.queueStatus
+      });
+
+      if (data.queueStatus === 'PAUSED') {
+        await socketService.logQueueEvent(id, null, 'PAUSED', {}, triggeredById);
+      } else if (data.queueStatus === 'OPEN') {
+        await socketService.logQueueEvent(id, null, 'RESUMED', {}, triggeredById);
+      }
+    }
+
     return updatedQueue;
   }
 

@@ -38,7 +38,7 @@ export const getQueueById = async (req, res, next) => {
 
 export const updateQueue = async (req, res, next) => {
   try {
-    const queue = await QueueService.updateQueue(req.params.id, req.body);
+    const queue = await QueueService.updateQueue(req.params.id, req.body, req.user._id);
     res.status(200).json({
       success: true,
       data: queue

@@ -1,12 +1,12 @@
-# SmartQueue: System Architecture & Design Manual (Phase 1 & 2)
+# SmartQueue: System Architecture & Design Manual (Phase 1, 2 & 3)
 
-This document provides a comprehensive technical overview of the SmartQueue system architecture, including design patterns, directory structures, data schemas, API contracts, sequence flows, and scalability considerations.
+This document provides a comprehensive technical overview of the SmartQueue system architecture, including clean architecture structures, data models, API endpoints, WebSocket connection lifecycles, real-time message routing grids, sequence flows, and scalability considerations.
 
 ---
 
 ## 1. System Folder Structure
 
-The project is built using a **Clean Layered Architecture** coupled with the **Repository Pattern** to separate routing, validation, business orchestration, and data access layer concerns.
+The project is built using a **Clean Layered Architecture** coupled with the **Repository Pattern** and an **Event-Driven Real-Time Transport Layer**:
 
 ```
 smartqueue-backend/
@@ -14,7 +14,7 @@ smartqueue-backend/
 ├── .env.example          # Template for configurations
 ├── .gitignore            # Version control filters
 ├── package.json          # Dependency registrations
-├── server.js             # Express app bootstrap & route registration
+├── server.js             # Express app & native HTTP server bootstrap
 ├── vitest.config.js      # Testing configuration
 ├── config/
 │   ├── db.js             # Mongoose connection pool & lifecycle signals
@@ -33,7 +33,10 @@ smartqueue-backend/
 │   ├── Session.js        # Active refresh tokens tracking schema
 │   ├── Department.js     # Organization business divisions
 │   ├── Queue.js          # Queue configuration schema (Phase 2)
-│   └── Token.js          # Queue Token allocation schema (Phase 2)
+│   ├── Token.js          # Queue Token allocation schema (Phase 2)
+│   ├── Notification.js   # Persistent user notifications schema (Phase 3)
+│   ├── QueueSession.js   # Active staff counter sessions tracking schema (Phase 3)
+│   └── QueueEvent.js     # Immutable event ledger logging schema (Phase 3)
 ├── repositories/
 │   ├── QueueRepository.js# Encapsulation of Queue-related database operations
 │   └── TokenRepository.js# Encapsulation of Token-related database operations
@@ -47,10 +50,23 @@ smartqueue-backend/
 │   ├── authRoutes.js     # Routing maps for auth operations
 │   ├── queueRoutes.js    # Routing maps for queues
 │   └── tokenRoutes.js    # Routing maps for tokens
+├── socket/
+│   ├── index.js          # Socket.IO server bootstrap & configuration
+│   ├── middleware/
+│   │   └── socketAuth.js # Handshake authorization (JWT) middleware
+│   ├── handlers/
+│   │   ├── connectionHandler.js # Manages connection/disconnect lifecycles
+│   │   └── queueHandler.js      # Handles room subscriptions (join/leave)
+│   └── services/
+│       └── socketService.js # Decoupled real-time event publisher service
+├── client-stub/          # Skeletons for frontend React integration (Phase 4 setup)
+│   ├── SocketContext.js  # React context for Socket connection
+│   └── SocketProvider.jsx# React provider with connection & error handling
 └── tests/
-    ├── setup.js          # Memory MongoDB database setup
+    ├── setup.js          # Memory MongoDB database setup (Replica Set)
     ├── auth.test.js      # Authentication tests (Phase 1)
-    └── queue.test.js     # Queue & Token operations tests (Phase 2)
+    ├── queue.test.js     # Queue & Token operations tests (Phase 2)
+    └── socket.test.js    # Socket.IO integration tests (Phase 3)
 ```
 
 ---
@@ -62,7 +78,7 @@ SmartQueue enforces clear boundaries between layers to satisfy the **Single Resp
 ```
 ┌────────────────────────────────────────────────────────┐
 │                       TRANSPORT                        │
-│            Express Router / http requests              │
+│          HTTP endpoints & Socket.IO Event Grid         │
 └───────────────────────────┬────────────────────────────┘
                             ▼
 ┌────────────────────────────────────────────────────────┐
@@ -86,12 +102,11 @@ SmartQueue enforces clear boundaries between layers to satisfy the **Single Resp
 └────────────────────────────────────────────────────────┘
 ```
 
-* **Why Service Layer?** The controller only maps inputs to logic. Core business rules (e.g. "Do not book a token if queue capacity is exceeded") belong in the service layer, keeping endpoints protocol-agnostic.
-* **Why Repository Layer?** Repositories isolate Mongoose queries from the services. If the database engine changes (e.g. switching from MongoDB to PostgreSQL/Prisma) or caching layers are integrated, only the Repository files are modified.
+* **Decoupled Publisher Pattern (`SocketService`)**: To prevent circular dependencies, controllers and services do not import the `io` instance. They trigger real-time updates via [socketService.js](file:///c:/Users/manoj/Downloads/smartQue1/socket/services/socketService.js) which acts as a clean boundary. If the socket driver shifts (e.g. raw WebSockets or MQTT), only `socketService.js` is modified.
 
 ---
 
-## 3. Database Schema Design (Phase 2 Models)
+## 3. Database Schema Design (All Models)
 
 ```mermaid
 erDiagram
@@ -99,6 +114,11 @@ erDiagram
     User ||--o{ Queue : creates
     Queue ||--o{ Token : contains
     User ||--o{ Token : books
+    User ||--o{ Notification : receives
+    User ||--o{ QueueSession : logs
+    Queue ||--o{ QueueSession : has
+    Queue ||--o{ QueueEvent : tracks
+    Token ||--o{ QueueEvent : references
 
     User {
         ObjectId id PK
@@ -150,200 +170,114 @@ erDiagram
         date servedAt
         date completedAt
     }
+
+    Notification {
+        ObjectId id PK
+        ObjectId userId FK
+        string title
+        string message
+        string type "TOKEN_CALLED | TOKEN_MISSED | QUEUE_PAUSED | QUEUE_RESUMED | SYSTEM_ALERT"
+        boolean isRead
+    }
+
+    QueueSession {
+        ObjectId id PK
+        ObjectId queueId FK
+        ObjectId staffId FK
+        string socketId UK
+        string status "ACTIVE | INACTIVE"
+        date connectedAt
+    }
+
+    QueueEvent {
+        ObjectId id PK
+        ObjectId queueId FK
+        ObjectId tokenId FK
+        string eventType "BOOKED | CALLED | SERVING | COMPLETED | MISSED | CANCELLED | PAUSED | RESUMED"
+        Map payload
+        ObjectId triggeredBy FK
+    }
 ```
 
 ---
 
-## 4. Logical Sequence Flows
+## 4. Connection Lifecycle & Event Routing
 
-### 1. Token Booking Request Sequence (Concurrency Protected)
+### 1. Connection & Handshake Authorization
+* Clients establish connection passing their JWT in `auth.token`.
+* The [socketAuth.js](file:///c:/Users/manoj/Downloads/smartQue1/socket/middleware/socketAuth.js) middleware validates the token, retrieves the user from the database, and attaches it (`socket.user`).
+* If successful, the user joins their private room: `user:${userId}`.
 
-This flow outlines the atomic counter progression that prevents ticket number duplicates under heavy load.
+### 2. Room Subscriptions
+* Clients emit `joinQueue` with a `{ queueId }` payload to subscribe to live updates.
+* Sockets are grouped in room `queue:${queueId}`.
+* If a staff member joins, an active `QueueSession` log is created in the database.
+* Sockets are removed from rooms on `leaveQueue` or on socket disconnection, dropping the database `QueueSession` automatically.
+
+---
+
+## 5. Sequence Flows
+
+### 1. Token Booking Event Broadcast Sequence
 
 ```mermaid
 sequenceDiagram
     autonumber
-    Client ->> Express Router: POST /api/v1/queues/:id/tokens
-    Express Router ->> Auth Middleware: Authenticate JWT
-    Auth Middleware -->> Express Router: User authenticated
-    Express Router ->> Validator: Validate payload (Phone/Name)
-    Validator -->> Express Router: Validation passed
-    Express Router ->> Token Controller: Dispatch bookToken()
-    Token Controller ->> Token Service: bookToken(queueId, userId, details)
-    Token Service ->> DB Session: Start Session & Transaction
-    Token Service ->> Queue Repository: findById(queueId)
-    Queue Repository -->> Token Service: Queue Document
-    Note over Token Service: Check Queue Status (OPEN) & Capacity
-    Token Service ->> Token Repository: findActiveTokensForUser(queueId, userId)
-    Token Repository -->> Token Service: Active Tokens count
-    Note over Token Service: Ensure no active double-bookings
-    Token Service ->> Queue Repository: incrementSequenceAndWaiting(queueId)
-    Note over Queue Repository: Atomically increments counters ($inc)
-    Queue Repository -->> Token Service: Updated Queue Document
-    Note over Token Service: Formats Token Number & calculates waitTime
-    Token Service ->> Token Repository: create(tokenDocument)
-    Token Repository -->> Token Service: Saved Token Document
-    Token Service ->> DB Session: Commit Transaction & Close Session
-    Token Service -->> Token Controller: Success Token Details
-    Token Controller -->> Client: 201 Created (Token details, waitTime)
+    Client ->> Express: POST /api/v1/queues/:id/tokens
+    Note over Express: Auth & validations checks pass
+    Express ->> TokenService: bookToken(queueId, customerDetails)
+    TokenService ->> Mongoose Transaction: Execute atomic Booking
+    Mongoose Transaction -->> TokenService: Return Token (e.g. Q005)
+    TokenService ->> SocketService: toRoom("queue:XYZ", "queueUpdated", metrics)
+    TokenService ->> SocketService: logQueueEvent(queueId, tokenId, "BOOKED")
+    SocketService -->> Socket Server: Emit queueUpdated to room queue:XYZ
+    Socket Server -->> Connected Clients: Socket event queueUpdated received
+    TokenService -->> Express: Return 201 Response
+    Express -->> Client: Return JSON payload
 ```
 
-### 2. Token Status Transition & Wait Time Recalculation
-
-This flow details the transition logic and the bulk wait time recalculation that executes when a token leaves the waiting line.
+### 2. Client Status Recall & Direct Notification Flow
 
 ```mermaid
 sequenceDiagram
     autonumber
-    Staff Client ->> Express Router: PATCH /api/v1/tokens/:id/status
-    Express Router ->> Auth Middleware: Authenticate (Require Staff/Admin)
-    Auth Middleware -->> Express Router: Staff user authenticated
-    Express Router ->> Token Controller: Dispatch updateTokenStatus()
-    Token Controller ->> Token Service: updateTokenStatus(tokenId, newStatus)
-    Token Service ->> DB Session: Start Transaction
-    Token Service ->> Token Repository: findById(tokenId)
-    Token Repository -->> Token Service: Token Document
-    Note over Token Service: Validate transition (e.g. WAITING -> CALLED)
-    Token Service ->> Token Repository: update(tokenId, updateData)
-    
-    alt Transition is CALLED
-        Token Service ->> Queue Repository: update(queueId, { currentServingNumber })
-    else Transition is SERVING, MISSED, or CANCELLED
-        Token Service ->> Queue Repository: updateWaitingCount(queueId, -1)
-        Token Service ->> Token Repository: findWaitingTokensForQueue(queueId)
-        Token Repository -->> Token Service: Array of remaining WAITING tokens
-        Note over Token Service: Calculate position * averageServiceTime for all
-        Token Service ->> Token Repository: bulkUpdateWaitTimes(bulkWriteOps)
-    end
-    
-    Token Service ->> DB Session: Commit Transaction
-    Token Service -->> Token Controller: Updated Token Document
-    Token Controller -->> Client: 200 OK
+    Staff ->> Express: PATCH /api/v1/tokens/:tokenId/status (CALLED)
+    Express ->> TokenService: updateTokenStatus(tokenId, "CALLED")
+    TokenService ->> Mongoose Transaction: Update status, set calledAt
+    Mongoose Transaction -->> TokenService: Return updated token
+    TokenService ->> SocketService: sendNotification(userId, { type: "TOKEN_CALLED" })
+    Note over SocketService: Persists Notification document in MongoDB
+    SocketService ->> Socket Server: Emit to private room user:userId
+    Socket Server -->> Target Client: Push alert (vibrates device / updates UI)
+    TokenService ->> SocketService: logQueueEvent(queueId, tokenId, "CALLED")
+    TokenService ->> SocketService: toRoom("queue:XYZ", "queueUpdated", metrics)
+    SocketService -->> Socket Server: Emit metrics to room queue:XYZ
+    Socket Server -->> Connected Clients: Update monitor screens (Current serving changes)
+    TokenService -->> Express: Return 200 OK
 ```
 
 ---
 
-## 5. Wait Time Calculation Formula
+## 6. Horizontal Scaling Adapter Architecture
 
-The estimated wait time for any token is calculated dynamically using:
+To scale SmartQueue horizontally (multiple instances behind a Load Balancer), the in-memory event registry is replaced with a **Redis Adapter**:
 
-$$\text{Estimated Wait Time} = \text{position} \times \text{averageServiceTime}$$
+```
+                  ┌──────────────┐
+                  │ Load Balancer│ (NGINX / AWS ALB)
+                  └──────┬───────┘
+            ┌────────────┼────────────┐
+            ▼            ▼            ▼
+     ┌────────────┐┌────────────┐┌────────────┐
+     │ Node Srv 1 ││ Node Srv 2 ││ Node Srv 3 │
+     └─────┬──────┘└─────┬──────┘└─────┬──────┘
+           │             │             │
+           └─────────────┼─────────────┘
+                         ▼
+             ┌───────────────────────┐
+             │ Redis Pub/Sub Adapter │
+             └───────────────────────┘
+```
 
-* **At Booking**: The new token is appended to the end of the waitlist. Its position is $\text{currentWaitingCount} - 1$ (excluding itself).
-* **At Completion/Cancellation/Miss**: The token leaves the waitlist, decreasing the wait count. We fetch the remaining tokens sorted by sequence number and update their wait times sequentially:
-  * Index `0` (next in line) gets $0 \times \text{averageServiceTime} = 0 \text{ mins}$.
-  * Index `1` gets $1 \times \text{averageServiceTime} = 10 \text{ mins}$ (assuming 10-minute service average).
-  * Index `N` gets $N \times \text{averageServiceTime} \text{ mins}$.
-
----
-
-## 6. API Documentation
-
-### Queues Endpoint
-
-#### 1. Create Queue
-* **Route**: `POST /api/v1/queues`
-* **Access**: Private (Admin Only)
-* **Payload**:
-  ```json
-  {
-    "businessId": "65f2a1b2c3d4e5f6a7b8c9d0",
-    "queueName": "General Medicine Clinic",
-    "description": "Ground floor consulting desk",
-    "serviceType": "Medicine",
-    "maximumCapacity": 30,
-    "averageServiceTime": 15,
-    "openingTime": "08:30",
-    "closingTime": "17:30"
-  }
-  ```
-* **Response (201 Created)**:
-  ```json
-  {
-    "success": true,
-    "data": {
-      "_id": "65f2a1b2c3d4e5f6a7b8c9e1",
-      "businessId": "65f2a1b2c3d4e5f6a7b8c9d0",
-      "queueName": "General Medicine Clinic",
-      "queueStatus": "CLOSED",
-      "currentWaitingCount": 0,
-      "lastSequenceNumber": 0,
-      "openingTime": "08:30",
-      "closingTime": "17:30",
-      "createdBy": "65f2a1b2c3d4e5f6a7b8c9a1"
-    }
-  }
-  ```
-
-#### 2. Update Queue Status / Details
-* **Route**: `PATCH /api/v1/queues/:id`
-* **Access**: Private (Admin Only)
-* **Payload**:
-  ```json
-  {
-    "queueStatus": "OPEN"
-  }
-  ```
-* **Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "data": {
-      "_id": "65f2a1b2c3d4e5f6a7b8c9e1",
-      "queueStatus": "OPEN"
-    }
-  }
-  ```
-
----
-
-### Tokens Endpoint
-
-#### 1. Book Token
-* **Route**: `POST /api/v1/queues/:id/tokens`
-* **Access**: Private (Customer, Admin)
-* **Payload**:
-  ```json
-  {
-    "customerName": "Alice Johnson",
-    "customerPhone": "+19876543210"
-  }
-  ```
-* **Response (201 Created)**:
-  ```json
-  {
-    "success": true,
-    "data": {
-      "_id": "65f2a1b2c3d4e5f6a7b8c9f2",
-      "queueId": "65f2a1b2c3d4e5f6a7b8c9e1",
-      "userId": "65f2a1b2c3d4e5f6a7b8c9b2",
-      "customerName": "Alice Johnson",
-      "customerPhone": "+19876543210",
-      "tokenNumber": "Q001",
-      "sequenceNumber": 1,
-      "estimatedWaitTime": 0,
-      "status": "WAITING"
-    }
-  }
-  ```
-
-#### 2. Update Token Status
-* **Route**: `PATCH /api/v1/tokens/:id/status`
-* **Access**: Private (Staff / Admin for general transitions; Customer for cancelling own token)
-* **Payload**:
-  ```json
-  {
-    "status": "CALLED"
-  }
-  ```
-* **Response (200 OK)**:
-  ```json
-  {
-    "success": true,
-    "data": {
-      "_id": "65f2a1b2c3d4e5f6a7b8c9f2",
-      "status": "CALLED",
-      "calledAt": "2026-07-18T04:45:00.000Z"
-    }
-  }
-  ```
+* **Redis Adapter**: When a server triggers `io.to('queue:XYZ').emit()`, the Redis Pub/Sub adapter replicates the packet across all instances. Every node broadcasts the packet to its local active connections.
+* **Sticky Sessions**: During initial fallback long polling, sticky sessions route traffic from the same Session ID (`sid`) to the same server node. If clients skip long polling (`transports: ['websocket']`), sticky sessions are not required.

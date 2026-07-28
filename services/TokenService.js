@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import QueueRepository from '../repositories/QueueRepository.js';
 import TokenRepository from '../repositories/TokenRepository.js';
+import socketService from '../socket/services/socketService.js';
 import {
   QueueClosedError,
   QueuePausedError,
@@ -70,13 +71,25 @@ class TokenService {
         );
       });
 
+      // Post-transaction success: Broadcast real-time queue update to all clients in the room
+      const updatedQueue = await QueueRepository.findById(queueId);
+      socketService.toRoom(`queue:${queueId}`, 'queueUpdated', {
+        queueId,
+        currentWaitingCount: updatedQueue.currentWaitingCount,
+        lastSequenceNumber: updatedQueue.lastSequenceNumber,
+        currentServingNumber: updatedQueue.currentServingNumber
+      });
+
+      // Log database audit ledger event
+      await socketService.logQueueEvent(queueId, token._id, 'BOOKED', { tokenNumber: token.tokenNumber }, userId);
+
       return token;
     } finally {
       session.endSession();
     }
   }
 
-  async updateTokenStatus(tokenId, newStatus) {
+  async updateTokenStatus(tokenId, newStatus, triggeredById) {
     const session = await mongoose.startSession();
     let updatedToken;
 
@@ -137,6 +150,45 @@ class TokenService {
           await this.recalculateWaitTimes(token.queueId, session);
         }
       });
+
+      // Post-transaction success: Broadcast real-time queue update
+      const updatedQueue = await QueueRepository.findById(updatedToken.queueId);
+      socketService.toRoom(`queue:${updatedToken.queueId}`, 'queueUpdated', {
+        queueId: updatedToken.queueId,
+        currentWaitingCount: updatedQueue.currentWaitingCount,
+        lastSequenceNumber: updatedQueue.lastSequenceNumber,
+        currentServingNumber: updatedQueue.currentServingNumber
+      });
+
+      // Log database audit ledger event
+      await socketService.logQueueEvent(
+        updatedToken.queueId,
+        updatedToken._id,
+        newStatus,
+        { tokenNumber: updatedToken.tokenNumber },
+        triggeredById
+      );
+
+      // Issue targeted user notifications
+      if (newStatus === 'CALLED') {
+        await socketService.sendNotification(updatedToken.userId, {
+          title: 'Your turn has been called!',
+          message: `Ticket ${updatedToken.tokenNumber} is now being called. Please proceed immediately.`,
+          type: 'TOKEN_CALLED'
+        });
+      } else if (newStatus === 'MISSED') {
+        await socketService.sendNotification(updatedToken.userId, {
+          title: 'Ticket Marked Missed',
+          message: `You missed the call for ticket ${updatedToken.tokenNumber}.`,
+          type: 'TOKEN_MISSED'
+        });
+      } else if (newStatus === 'CANCELLED') {
+        await socketService.sendNotification(updatedToken.userId, {
+          title: 'Ticket Cancelled',
+          message: `Your ticket ${updatedToken.tokenNumber} was successfully cancelled.`,
+          type: 'SYSTEM_ALERT'
+        });
+      }
 
       return updatedToken;
     } finally {

@@ -61,7 +61,7 @@ export const updateTokenStatus = async (req, res, next) => {
       });
     }
 
-    const token = await TokenService.updateTokenStatus(req.params.id, status);
+    const token = await TokenService.updateTokenStatus(req.params.id, status, userId);
     res.status(200).json({
       success: true,
       data: token

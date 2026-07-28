@@ -2,12 +2,14 @@ import express from 'express';
 import dotenv from 'dotenv';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import http from 'http';
 import logger from './config/logger.js';
 import { connectDB } from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import queueRoutes from './routes/queueRoutes.js';
 import tokenRoutes from './routes/tokenRoutes.js';
 import errorHandler from './middleware/errorHandler.js';
+import { initializeSocket } from './socket/index.js';
 
 // Load environment variables
 dotenv.config();
@@ -58,12 +60,19 @@ app.get('/health', (req, res) => {
 // Centralized error handler (Must be loaded last)
 app.use(errorHandler);
 
+// Create native HTTP Server and wrap Express app
+const server = http.createServer(app);
+
+// Initialize Socket.IO binding
+const io = initializeSocket(server);
+
 // Connect to Database & Start Server conditionally (prevents port conflicts during tests)
 if (process.env.NODE_ENV !== 'test') {
   connectDB();
-  app.listen(PORT, () => {
+  server.listen(PORT, () => {
     logger.info(`SmartQueue Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
   });
 }
 
+export { app, server, io };
 export default app;

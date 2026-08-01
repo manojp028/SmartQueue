@@ -14,6 +14,7 @@ import { CustomerPortal } from './pages/customer/CustomerPortal';
 import { StaffDashboard } from './pages/staff/StaffDashboard';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { LiveDisplayPage } from './pages/display/LiveDisplayPage';
+import { AnalyticsDashboard } from './pages/analytics/AnalyticsDashboard';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 export default function App() {
@@ -44,6 +45,18 @@ export default function App() {
                   <ProtectedRoute>
                     <RoleGuard allowedRoles={['staff', 'manager', 'admin']}>
                       <StaffDashboard />
+                    </RoleGuard>
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Analytics Portal Route */}
+              <Route
+                path="/analytics"
+                element={
+                  <ProtectedRoute>
+                    <RoleGuard allowedRoles={['staff', 'manager', 'admin']}>
+                      <AnalyticsDashboard />
                     </RoleGuard>
                   </ProtectedRoute>
                 }

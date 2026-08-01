@@ -1,45 +1,42 @@
-# SmartQueue: Phase 4 Walkthrough
+# SmartQueue: Phase 5 Walkthrough
 
-This document outlines the frontend implementation details and verification results for **Phase 4: Frontend Application (React Client Integration)**.
-
----
-
-## 1. Newly Created Files & Architecture
-
-We built a modern React 18 client inside `client/` using Vite, React Router v6, Axios, Socket.IO Client, and Lucide React icons.
-
-### **API Layer & Services**
-- [client/src/api/axiosInstance.js](file:///c:/Users/manoj/Downloads/smartQue1/client/src/api/axiosInstance.js): Custom Axios instance featuring a 401 response interceptor for silent JWT refresh rotation.
-- [client/src/services/authService.js](file:///c:/Users/manoj/Downloads/smartQue1/client/src/services/authService.js): REST integration for register, login, refresh token, logout, and `/me`.
-- [client/src/services/queueService.js](file:///c:/Users/manoj/Downloads/smartQue1/client/src/services/queueService.js): REST integration for queue CRUD, queue tokens listing, and ticket booking.
-- [client/src/services/tokenService.js](file:///c:/Users/manoj/Downloads/smartQue1/client/src/services/tokenService.js): REST integration for token status updates (`CALLED`, `SERVING`, `COMPLETED`, `MISSED`, `CANCELLED`).
-
-### **State Management & Context Providers**
-- [client/src/contexts/AuthContext.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/contexts/AuthContext.jsx): Manages user session, login, registration, logout, and automatic session restoration.
-- [client/src/contexts/SocketContext.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/contexts/SocketContext.jsx): Manages Socket.IO connection lifecycle, room subscriptions (`joinQueue`, `leaveQueue`), and real-time alerts.
-- [client/src/contexts/QueueContext.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/contexts/QueueContext.jsx): Manages queue selection, ticket booking, real-time status synchronization, and wait time updates.
-
-### **Portals & Views**
-- [client/src/pages/auth/LoginPage.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/pages/auth/LoginPage.jsx): User sign-in view.
-- [client/src/pages/auth/RegisterPage.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/pages/auth/RegisterPage.jsx): Registration view supporting `customer`, `staff`, `manager`, and `admin` roles.
-- [client/src/pages/customer/CustomerPortal.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/pages/customer/CustomerPortal.jsx): Ticket booking, live position counter, estimated wait time ticker, cancellation controls.
-- [client/src/pages/staff/StaffDashboard.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/pages/staff/StaffDashboard.jsx): Counter operations workspace with "Call Next Ticket", Start Service, Complete, Skip, and Pause/Resume controls.
-- [client/src/pages/admin/AdminDashboard.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/pages/admin/AdminDashboard.jsx): Queue configuration workspace, analytics cards, operating hours, capacity rules, and creation modal.
-- [client/src/pages/display/LiveDisplayPage.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/pages/display/LiveDisplayPage.jsx): Full-screen TV display board for public waiting rooms with Web Speech API audio announcements.
+This document outlines the codebase changes and verification results for **Phase 5: Advanced Analytics & Reporting**.
 
 ---
 
-## 2. Verification & Build Results
+## 1. Newly Created Files & Backend Infrastructure
 
-### Automated Production Bundle Build
-- **Command**: `npm run build` in `client/`
+We implemented MongoDB Aggregation Pipelines, REST analytics endpoints, CSV export utilities, and a React Analytics Portal.
+
+### **Backend Analytics Core**
+- [services/AnalyticsService.js](file:///c:/Users/manoj/Downloads/smartQue1/services/AnalyticsService.js): MongoDB aggregation pipelines (`$match`, `$facet`, `$group`, `$lookup`, `$project`, `$dateToString`) computing KPI summary metrics, peak hours, staff efficiency, and predictive wait times.
+- [controllers/analyticsController.js](file:///c:/Users/manoj/Downloads/smartQue1/controllers/analyticsController.js): Controllers handling `/api/v1/analytics/*` REST endpoints and CSV file generation.
+- [routes/analyticsRoutes.js](file:///c:/Users/manoj/Downloads/smartQue1/routes/analyticsRoutes.js): REST routes guarded by `protect` and `authorize('staff', 'manager', 'admin')`.
+- [utils/exportUtils.js](file:///c:/Users/manoj/Downloads/smartQue1/utils/exportUtils.js): Utility converting aggregation JSON payloads into downloadable CSV files.
+- [tests/analytics.test.js](file:///c:/Users/manoj/Downloads/smartQue1/tests/analytics.test.js): Vitest integration test suite verifying aggregation pipelines and CSV export downloads.
+
+### **Frontend Analytics Portal**
+- [client/src/services/analyticsService.js](file:///c:/Users/manoj/Downloads/smartQue1/client/src/services/analyticsService.js): React service invoking analytics REST endpoints and triggering CSV downloads.
+- [client/src/pages/analytics/AnalyticsDashboard.jsx](file:///c:/Users/manoj/Downloads/smartQue1/client/src/pages/analytics/AnalyticsDashboard.jsx): Analytics dashboard with date range pickers (Today, 7D, 30D, Custom), KPI summary cards, peak hour customer arrival charts, staff performance ranking tables, and CSV export.
+
+---
+
+## 2. Verification & Test Suite Results
+
+### **Vitest Integration Test Suite**
+- **Command**: `npm test`
 - **Output**:
   ```text
-  vite v5.4.21 building for production...
-  ✓ 1596 modules transformed.
-  dist/index.html                   0.81 kB │ gzip:  0.46 kB
-  dist/assets/index-DDwRKkRf.css    4.73 kB │ gzip:  1.64 kB
-  dist/assets/index-k9Em0Pgc.js   313.25 kB │ gzip: 96.74 kB
-  ✓ built in 5.87s
+  ✓ tests/auth.test.js (11 tests)
+  ✓ tests/queue.test.js (9 tests)
+  ✓ tests/socket.test.js (6 tests)
+  ✓ tests/analytics.test.js (5 tests)
+
+  Test Files  4 passed (4)
+       Tests  31 passed (31)
   ```
-- **Result**: **Clean compilation with 0 errors**.
+- **Status**: **100% Passed (31/31 tests passing across 4 suites)**
+
+### **Vite Production Client Build**
+- **Command**: `npm run build` in `client/`
+- **Output**: `✓ built in 6.01s` (0 errors)

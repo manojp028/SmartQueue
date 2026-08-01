@@ -1,53 +1,45 @@
-# SmartQueue: Phase 4 Active Recall Quiz
+# SmartQueue: Active Recall Quiz
 
-Test your understanding of the engineering concepts implemented in Phase 4 (React Frontend Client Integration).
+Test your understanding of the engineering concepts implemented across SmartQueue phases.
 
 ---
 
-### Question 1: Access Token Security Strategy
-**Q**: Why is storing JWT Access Tokens in memory (React State / JavaScript scope) safer than storing them in `localStorage` or `sessionStorage`?
+## Phase 5: Advanced Analytics & MongoDB Aggregations
+
+### Question 1: MongoDB `$facet` Operator Performance
+**Q**: How does MongoDB's `$facet` stage optimize database latency when building analytical dashboards?
 <details>
 <summary>Click to view Answer</summary>
 
-**Answer**: `localStorage` is accessible by any JavaScript running on the page (including third-party scripts or malicious code injected via XSS attacks). Storing tokens in memory ensures malicious scripts cannot extract the token. Paired with a Refresh Token stored in an `HttpOnly` cookie, XSS threats cannot compromise the long-lived refresh token.
+**Answer**: `$facet` enables running multiple sub-pipelines (e.g. summary KPIs, status counts, hourly arrival trends, and staff tables) on the same input dataset within a single aggregation command. This eliminates the need for 4–5 separate database network round-trips, dramatically reducing latency.
 </details>
 
 ---
 
-### Question 2: Axios Interceptor Race Conditions
-**Q**: How does the Axios response interceptor prevent sending multiple simultaneous `/auth/refresh` requests when several API calls fail with `401 Unauthorized` at the same time?
+### Question 2: Aggregation Pipeline Index Strategy
+**Q**: Why is it mandatory to place the `$match` stage at the very beginning of a MongoDB aggregation pipeline for index optimization?
 <details>
 <summary>Click to view Answer</summary>
 
-**Answer**: It uses an `isRefreshing` boolean flag alongside a subscriber array (`failedQueue`). When the first 401 occurs, `isRefreshing` is set to `true`. Concurrent 401 failures return a Promise that pushes its resolve/reject callback into `failedQueue`. Once the single refresh request resolves, `failedQueue` is processed and resolved with the new access token.
+**Answer**: MongoDB can only use collection indexes (IXSCAN) if `$match` and `$sort` stages appear at the beginning of the pipeline before any transformation stages (such as `$group`, `$unwind`, or `$lookup`). Placing `$match` later forces MongoDB to scan every document in memory.
 </details>
 
 ---
 
-### Question 3: Socket.IO Memory Leak Prevention
-**Q**: Why is it critical to return a cleanup function in `useEffect` when joining Socket.IO rooms in React components?
+### Question 3: Dynamic Wait Time Prediction Strategy
+**Q**: How does SmartQueue calculate predictive wait times for a customer joining a line?
 <details>
 <summary>Click to view Answer</summary>
 
-**Answer**: If a component joins a room (e.g. `socket.emit('joinQueue')` or `socket.on('queueUpdated')`) without removing the listener or emitting `leaveQueue` when unmounting, the socket server will continue attempting to send messages to unmounted components. In addition, re-mounting the component will attach duplicate event handlers, leading to duplicate state updates and severe memory leaks.
+**Answer**: It queries the recent 20 completed tickets for that queue to compute a rolling average service duration (`completedAt - servedAt`). It then multiplies this rolling average duration by the number of active waiting tickets in line (`estimatedWait = waitingCount * avgRollingDuration`).
 </details>
 
 ---
 
-### Question 4: Web Speech API Audio Chimes
-**Q**: How does the Public Live Display page notify waiting hall customers when their ticket is called without requiring external MP3 sound files?
+### Question 4: Preventing Division by Zero in Percentage Projections
+**Q**: How does the `$project` stage prevent dividing by zero when calculating completion rates `(completed / total) * 100` on empty queues?
 <details>
 <summary>Click to view Answer</summary>
 
-**Answer**: It uses the browser's native **Web Speech API** (`window.speechSynthesis`). When a `tokenStatusChanged` event with status `CALLED` is received via Socket.IO, the display creates a `SpeechSynthesisUtterance("Ticket number Q001, please proceed to counter now")` and speaks it aloud through the device audio output.
-</details>
-
----
-
-### Question 5: Role-Based Access Control (RBAC) in React Router
-**Q**: How does `RoleGuard` prevent unauthorized users from viewing admin or staff dashboard pages?
-<details>
-<summary>Click to view Answer</summary>
-
-**Answer**: `RoleGuard` reads the authenticated user's `role` property from `AuthContext`. It compares `user.role` against an array of allowed roles (`allowedRoles`). If the user's role is not included in the allowed list, it intercepts rendering and presents a `403 Forbidden` card or redirects the user away from protected routes.
+**Answer**: It uses conditional checks (`$cond: [{ $gt: ['$totalTokens', 0] }, { $divide: ['$completed', '$totalTokens'] }, 0]`). If `totalTokens` is 0, it evaluates directly to `0` rather than attempting division by zero, preventing `NaN` outputs.
 </details>

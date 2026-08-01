@@ -2,7 +2,7 @@ import React from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useSocket } from '../../hooks/useSocket';
-import { Layers, Users, Shield, Tv, LogOut, Radio } from 'lucide-react';
+import { Layers, Users, Shield, Tv, LogOut, Radio, BarChart3 } from 'lucide-react';
 
 export const Navbar = () => {
   const { user, logout } = useAuth();
@@ -51,6 +51,16 @@ export const Navbar = () => {
                 style={{ fontSize: '0.85rem', padding: '0.5rem 0.9rem' }}
               >
                 <Layers size={16} /> Staff Dashboard
+              </Link>
+            )}
+
+            {['staff', 'manager', 'admin'].includes(user.role) && (
+              <Link
+                to="/analytics"
+                className={`btn ${isActive('/analytics') ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ fontSize: '0.85rem', padding: '0.5rem 0.9rem' }}
+              >
+                <BarChart3 size={16} /> Analytics
               </Link>
             )}
 

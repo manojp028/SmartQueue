@@ -8,6 +8,7 @@ import { connectDB } from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import queueRoutes from './routes/queueRoutes.js';
 import tokenRoutes from './routes/tokenRoutes.js';
+import analyticsRoutes from './routes/analyticsRoutes.js';
 import errorHandler from './middleware/errorHandler.js';
 import { initializeSocket } from './socket/index.js';
 
@@ -47,6 +48,7 @@ app.use((req, res, next) => {
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/queues', queueRoutes);
 app.use('/api/v1/tokens', tokenRoutes);
+app.use('/api/v1/analytics', analyticsRoutes);
 
 // Base route for status/health check
 app.get('/health', (req, res) => {

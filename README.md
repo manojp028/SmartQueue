@@ -1,6 +1,6 @@
 # SmartQueue: Production-Grade Digital Queue Management System
 
-SmartQueue is a production-grade, real-time digital queue management system built with Node.js, Express, MongoDB (Mongoose), Socket.IO, and React (Vite).
+SmartQueue is a production-grade, real-time digital queue management platform built with Node.js, Express, MongoDB (Mongoose), Socket.IO, and React (Vite).
 
 ---
 
@@ -9,7 +9,8 @@ SmartQueue is a production-grade, real-time digital queue management system buil
 - ✅ **Phase 1**: Backend Foundation, JWT Auth, RBAC & Refresh Token rotation *(11/11 tests passing)*
 - ✅ **Phase 2**: Queue Engine, Atomic Token Generation (`Q001`), Mongoose Transactions & Wait Time Calculations *(9/9 tests passing)*
 - ✅ **Phase 3**: Socket.IO WebSockets, Handshake JWT Authentication, Room Broadcasting & Queue Events *(6/6 tests passing)*
-- ✅ **Phase 4**: React Frontend Application (Customer Portal, Staff Dashboard, Admin Dashboard, Public TV Display, Socket & Auth Contexts, Silent Refresh Interceptor) *(Vite production build verified)*
+- ✅ **Phase 4**: React Frontend Application (Customer Portal, Staff Dashboard, Admin Dashboard, Public TV Display, Socket & Auth Contexts) *(Vite production build verified)*
+- ✅ **Phase 5**: Advanced Analytics & Reporting (MongoDB Aggregation Pipelines, Peak Hour Detection, Staff Efficiency Scores, CSV Report Exports, React Analytics Portal) *(31/31 tests passing)*
 
 ---
 
@@ -19,14 +20,15 @@ SmartQueue is a production-grade, real-time digital queue management system buil
 smartqueue/
 ├── server.js             # Express & Socket.IO HTTP server entry
 ├── config/               # Database & Logger setups
-├── controllers/          # Express REST Controllers
+├── controllers/          # authController, queueController, tokenController, analyticsController
 ├── middleware/           # Auth, RBAC, Validation & Global Error Handler
 ├── models/               # User, Queue, Token, Notification, QueueSession, QueueEvent
 ├── repositories/         # QueueRepository, TokenRepository
-├── routes/               # authRoutes, queueRoutes, tokenRoutes
-├── services/             # QueueService, TokenService
+├── routes/               # authRoutes, queueRoutes, tokenRoutes, analyticsRoutes
+├── services/             # QueueService, TokenService, AnalyticsService
 ├── socket/               # Socket.IO handlers, authentication & SocketService publisher
-├── tests/                # Vitest integration test suites (26/26 passing)
+├── utils/                # errors, exportUtils
+├── tests/                # Vitest integration test suites (31/31 passing)
 ├── docs/                 # Phase architectural manuals & active recall quiz
 └── client/               # React 18 (Vite) Frontend Application
     ├── src/
@@ -34,7 +36,7 @@ smartqueue/
     │   ├── components/   # Common UI primitives, Navbar, Layouts, Protection Guards
     │   ├── contexts/     # AuthContext, SocketContext, QueueContext
     │   ├── hooks/        # useAuth, useSocket, useQueue
-    │   ├── pages/        # LoginPage, RegisterPage, CustomerPortal, StaffDashboard, AdminDashboard, LiveDisplayPage
+    │   ├── pages/        # LoginPage, RegisterPage, CustomerPortal, StaffDashboard, AdminDashboard, LiveDisplayPage, AnalyticsDashboard
     │   └── services/     # REST API integration services
     ├── index.html
     ├── vite.config.js
@@ -55,7 +57,7 @@ npm run dev
 ### 2. Run Backend Vitest Suite
 ```bash
 npm test
-# 26/26 tests passing
+# 31/31 tests passing across 4 test suites
 ```
 
 ### 3. Start Frontend Client
